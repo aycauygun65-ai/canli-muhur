@@ -1,5 +1,6 @@
 {
   "name": "canli-muhur",
+  "description": "Canlı Mühür — Monad Testnet blok penceresiyle video zaman damgalama ve doğrulama",
   "private": true,
   "version": "0.1.0",
   "type": "module",
