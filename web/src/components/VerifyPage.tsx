@@ -1,10 +1,12 @@
-// #/verify — dosya doğrulama. Sonraki adım: lib/hash.ts sha256File ->
-// lib/verify.ts verifySeal ile yeşil (aralık + expected listesi) / kırmızı (INTERFACE.md).
+// #/verify — dosya doğrulama (işlev #8 PR'ında). Aynı sade tasarım dili:
+// kâğıt zemin, mürekkep metin, kesikli bırakma alanı.
 export default function VerifyPage({ mock }: { mock: boolean }) {
   return (
-    <main>
+    <main className="page">
       <h1>Doğrula</h1>
-      {mock && <p>(mock)</p>}
+      {mock && <span className="mock-badge">mock · ağsız prova</span>}
+      <p>Video dosyasını buraya bırakın; mühür ve blok kodları denetlenir.</p>
+      <div className="drop">Dosyayı buraya bırakın</div>
     </main>
   );
 }

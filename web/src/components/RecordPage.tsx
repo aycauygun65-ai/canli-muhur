@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { watchHeads } from "../lib/blocks";
 import { sha256File } from "../lib/hash";
 import { sealVideo, SealError } from "../lib/seal";
+import { subscribeMockHeads } from "./mockHeads";
 
 // #/record — kamera kaydı (masaüstü Chrome, MediaRecorder). Kayıt başında son
 // Head.number = startBlock; bitişte sha256File -> sealVideo -> makbuz + indirme.
+// ?mock=1: kamera/ağ yok; sahte akış + yerel mock makbuz (etiketli simülasyon).
 type Receipt = {
   txHash: string;
   startBlock: bigint;
@@ -12,6 +14,7 @@ type Receipt = {
   ms: number;
   url: string;
   filename: string;
+  mock: boolean;
 };
 
 export default function RecordPage({ mock }: { mock: boolean }) {
@@ -22,6 +25,7 @@ export default function RecordPage({ mock }: { mock: boolean }) {
   const latestBlockRef = useRef<bigint | null>(null);
   const startBlockRef = useRef<bigint | null>(null);
   const urlRef = useRef<string | null>(null);
+  const startedAtRef = useRef(0);
 
   const [latestBlock, setLatestBlock] = useState<bigint | null>(null);
   const [recording, setRecording] = useState(false);
@@ -30,16 +34,17 @@ export default function RecordPage({ mock }: { mock: boolean }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   useEffect(() => {
-    const unsubscribe = watchHeads((h) => {
+    const onHead = (h: { number: bigint }) => {
       latestBlockRef.current = h.number;
       setLatestBlock(h.number);
-    });
+    };
+    const unsubscribe = mock ? subscribeMockHeads(onHead) : watchHeads(onHead);
     return () => {
       unsubscribe();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
-  }, []);
+  }, [mock]);
 
   async function start() {
     setError(null);
@@ -50,6 +55,13 @@ export default function RecordPage({ mock }: { mock: boolean }) {
     }
     if (latestBlockRef.current === null) {
       setError("Blok akışı henüz hazır değil; canlı blok bekleniyor.");
+      return;
+    }
+    startBlockRef.current = latestBlockRef.current;
+    startedAtRef.current = performance.now();
+
+    if (mock) {
+      setRecording(true);
       return;
     }
     try {
@@ -68,10 +80,9 @@ export default function RecordPage({ mock }: { mock: boolean }) {
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         setRecording(false);
-        void finish(recorder.mimeType);
+        void finish(new Blob(chunksRef.current, { type: recorder.mimeType || "video/webm" }));
       };
       recorderRef.current = recorder;
-      startBlockRef.current = latestBlockRef.current;
       recorder.start();
       setRecording(true);
     } catch {
@@ -79,19 +90,37 @@ export default function RecordPage({ mock }: { mock: boolean }) {
     }
   }
 
-  async function finish(mimeType: string) {
+  async function finish(blob: Blob) {
     const startBlock = startBlockRef.current;
     if (startBlock === null) return;
     setBusy(true);
     setError(null);
     try {
-      const blob = new Blob(chunksRef.current, { type: mimeType || "video/webm" });
       const hash = await sha256File(blob);
+      if (mock) {
+        const url = URL.createObjectURL(blob);
+        urlRef.current = url;
+        setReceipt({
+          txHash: hash,
+          startBlock,
+          endBlock: latestBlockRef.current ?? startBlock,
+          ms: Math.round(performance.now() - startedAtRef.current),
+          url,
+          filename: `canli-muhur-mock-${startBlock.toString()}.txt`,
+          mock: true,
+        });
+        return;
+      }
       const res = await sealVideo(hash, startBlock);
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
-      const ext = mimeType.includes("mp4") ? "mp4" : "webm";
-      setReceipt({ ...res, url, filename: `canli-muhur-${startBlock.toString()}.${ext}` });
+      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      setReceipt({
+        ...res,
+        url,
+        filename: `canli-muhur-${startBlock.toString()}.${ext}`,
+        mock: false,
+      });
     } catch (e) {
       setError(e instanceof SealError ? e.message : "Mühürleme başarısız oldu; lütfen tekrar deneyin.");
     } finally {
@@ -100,43 +129,68 @@ export default function RecordPage({ mock }: { mock: boolean }) {
   }
 
   function stop() {
+    if (mock) {
+      setRecording(false);
+      void finish(new Blob(["mock kayıt (ağsız prova)"], { type: "text/plain" }));
+      return;
+    }
     recorderRef.current?.stop();
   }
 
   return (
-    <main>
+    <main className="page">
       <h1>Kayıt</h1>
-      {mock && <p>(mock)</p>}
-      <p>Canlı blok: {latestBlock ? `#${latestBlock.toString()}` : "…"}</p>
-      <video ref={videoRef} autoPlay muted playsInline style={{ maxWidth: "100%" }} />
-      <div>
+      {mock && <span className="mock-badge">mock · ağsız prova</span>}
+      <p className="mono">Canlı blok: {latestBlock ? `#${latestBlock.toString()}` : "…"}</p>
+      {!mock && (
+        <video ref={videoRef} className="preview" autoPlay muted playsInline />
+      )}
+      <p>
         {!recording ? (
-          <button onClick={() => void start()} disabled={busy}>
+          <button className="btn" onClick={() => void start()} disabled={busy}>
             Kaydı başlat
           </button>
         ) : (
-          <button onClick={stop}>Kaydı durdur ve mühürle</button>
+          <button className="btn" onClick={stop}>
+            Kaydı durdur ve mühürle
+          </button>
         )}
-      </div>
-      {recording && <p>Kaydediliyor… başlangıç bloğu #{startBlockRef.current?.toString()}</p>}
+      </p>
+      {recording && (
+        <p>Kaydediliyor… başlangıç bloğu <span className="mono">#{startBlockRef.current?.toString()}</span></p>
+      )}
       {busy && <p>Mühürleniyor…</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="alert-error" role="alert">
+          {error}
+        </p>
+      )}
       {receipt && (
-        <section>
-          <p>Mühürlendi: {receipt.ms} ms</p>
-          <p>
+        <section className="receipt">
+          {receipt.mock ? (
+            <>
+              <p className="alert-ok">Mock makbuz (simülasyon, zincire yazılmadı)</p>
+              <p className="mono">Özet: {receipt.txHash}</p>
+            </>
+          ) : (
+            <p className="alert-ok">Mühürlendi</p>
+          )}
+          <p className="mono">Süre: {receipt.ms} ms</p>
+          <p className="mono">
             Blok aralığı: #{receipt.startBlock.toString()} – #{receipt.endBlock.toString()}
           </p>
-          <p>
-            Tx:{" "}
-            <a
-              href={`https://testnet.monadvision.com/tx/${receipt.txHash}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {receipt.txHash}
-            </a>
-          </p>
+          {!receipt.mock && (
+            <p>
+              Tx:{" "}
+              <a
+                href={`https://testnet.monadvision.com/tx/${receipt.txHash}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {receipt.txHash}
+              </a>
+            </p>
+          )}
           <a href={receipt.url} download={receipt.filename}>
             Kaydı indir
           </a>

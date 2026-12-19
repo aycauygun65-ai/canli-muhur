@@ -1,0 +1,193 @@
+/* Tek tasarım dosyası: kâğıt/mürekkep zemin, koyu saat ekranı, tabular kodlar. */
+:root {
+  --paper: #f6f3ec;
+  --ink: #171612;
+  --ink-2: #55524a;
+  --line: rgba(23, 22, 18, 0.16);
+  --board: #171612;
+  --board-ink: #f6f3ec;
+  --board-ink-2: #c9c5b8;
+  --live: #4caf7d;
+  --error: #b3261e;
+  --ok: #1e6b3a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+.page h1 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.page p {
+  margin: 8px 0;
+}
+
+.btn {
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 20px;
+  border-radius: 8px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
+.mock-badge {
+  display: inline-block;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  margin-bottom: 16px;
+}
+
+.alert-error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.alert-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.drop {
+  border: 1px dashed rgba(23, 22, 18, 0.4);
+  border-radius: 12px;
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--ink-2);
+  margin-top: 24px;
+}
+
+.receipt {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+video.preview {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #000;
+  margin-top: 16px;
+}
+
+/* /clock: kameradan 2-3 m okunur koyu pano. Kod ekran yüksekliğinin ~%40'ı. */
+.clock {
+  --clock-bg: var(--board);
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--clock-bg);
+  /* Sabit koyu zemin için statik fallback; destekleyen tarayıcıda kontrastı hesaplat. */
+  color: var(--board-ink);
+}
+
+@supports (color: contrast-color(red)) {
+  .clock {
+    color: contrast-color(var(--clock-bg));
+  }
+}
+
+.clock-main {
+  text-align: center;
+  width: 100%;
+}
+
+.clock-code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: min(36vh, 21vw);
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+
+.clock-block {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.5rem, 5vh, 2.5rem);
+  color: var(--board-ink-2);
+  border-top: 1px solid rgba(246, 243, 236, 0.28);
+  margin: 24px auto 0;
+  padding-top: 16px;
+  max-width: 720px;
+}
+
+.clock-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(1rem, 3vh, 1.375rem);
+  color: var(--board-ink-2);
+  margin-top: 8px;
+}
+
+.live-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--live);
+  animation: live-pulse 2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}

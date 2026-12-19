@@ -1,38 +1,41 @@
 import { useEffect, useState } from "react";
 import { watchHeads, type Head } from "../lib/blocks";
+import { subscribeMockHeads } from "./mockHeads";
 
-// #/clock — tam ekran blok saati: lib/blocks.ts watchHeads akışından
-// "#<number> · <code>" basar; renk koddan türetilir (her blokta değişir).
+// #/clock — tam ekran blok saati: kod ekranın ~%40'ı, altında blok no,
+// "Monad testnet · canlı" ve son güncelleme göstergesi.
+// ?mock=1: ağsız sahte akış (mockHeads), "mock" etiketiyle.
 export default function ClockPage({ mock }: { mock: boolean }) {
   const [head, setHead] = useState<Head | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    return watchHeads(setHead);
+    return mock ? subscribeMockHeads(setHead) : watchHeads(setHead);
+  }, [mock]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
   }, []);
 
-  const hue = head ? parseInt(head.code, 16) % 360 : 0;
+  const age = head ? Math.max(0, Math.round((now - head.receivedAt) / 1000)) : null;
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        background: `hsl(${hue} 70% 14%)`,
-        color: "#fff",
-        fontFamily: "ui-monospace, monospace",
-        transition: "background 300ms",
-      }}
-    >
-      <div style={{ textAlign: "center" }}>
+    <main className="clock">
+      <div className="clock-main">
         {head ? (
-          <p style={{ fontSize: "clamp(2rem, 8vw, 6rem)", margin: 0 }}>
-            #{head.number.toString()} · {head.code}
-          </p>
+          <>
+            <p className="clock-code">{head.code}</p>
+            <p className="clock-block">#{head.number.toString()}</p>
+            <p className="clock-live">
+              <span className="live-dot" aria-hidden="true" />
+              Monad testnet · canlı{age !== null ? ` · son güncelleme ${age} sn önce` : ""}
+            </p>
+          </>
         ) : (
-          <p style={{ fontSize: "2rem", margin: 0 }}>Blok bekleniyor…</p>
+          <p className="clock-code">····</p>
         )}
-        {mock && <p>(mock)</p>}
+        {mock && <p className="clock-live">mock · ağsız prova</p>}
       </div>
     </main>
   );
