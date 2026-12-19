@@ -59,7 +59,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
       void hash;
       const result = await mockVerifySeal(mock);
       if (result === null) {
-        setState({ kind: "red", name: file.name, message: "Kayıt yok / dosya değiştirilmiş" });
+        setState({ kind: "red", name: file.name, message: "Kayıt yok ya da dosya değiştirilmiş" });
       } else {
         setState({ kind: "green", name: file.name, result });
       }
@@ -75,7 +75,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
       if (mock) {
         await wait(500); // prova videosunda sonuç görünsün diye kısa bekleme
         if (kind === "kirpik") {
-          setState({ kind: "red", name, message: "Kayıt yok / dosya değiştirilmiş" });
+          setState({ kind: "red", name, message: "Kayıt yok ya da dosya değiştirilmiş" });
           return;
         }
         const result = await mockVerifySeal(true);
@@ -100,9 +100,11 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
       </p>
       {mock && <span className="mock-badge">mock · ağsız prova</span>}
       <p>Video dosyasını bırakın; özet hesaplanır, mühür ve blok kodları denetlenir.</p>
-      <p className="mono" style={{ color: "var(--ink-2)" }}>
-        Not: doğrulama şu an mock veriyle çalışıyor; zincir bağlantısı deploy sonrası.
-      </p>
+      {mock && (
+        <p className="mono" style={{ color: "var(--ink-2)" }}>
+          Not: doğrulama şu an mock veriyle çalışıyor; zincir bağlantısı deploy sonrası.
+        </p>
+      )}
 
       <div className="sample-row">
         <button className="btn btn-secondary" onClick={() => void checkSample("orijinal")}>
@@ -147,14 +149,14 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
       {state.kind === "checking" && <p>Denetleniyor: {state.name}</p>}
       {state.kind === "red" && (
         <section className="result-card bad" role="alert">
-          <p className="result-title">Kırmızı: {state.message}</p>
+          <p className="result-title">✕ {state.message}</p>
           <p className="mono">{state.name}</p>
         </section>
       )}
       {state.kind === "green" && (
         <section className="result-card ok">
           <p className="result-title">
-            Bu dosya #{state.result.startBlock.toString()}–#{state.result.endBlock.toString()}{" "}
+            ✓ Bu dosya #{state.result.startBlock.toString()}–#{state.result.endBlock.toString()}{" "}
             blokları arasında mühürlendi
           </p>
           <p className="mono">{state.name}</p>
@@ -166,7 +168,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
               </span>
             ))}
           </div>
-          <p>Vurgulu kod: videodaki kod (mock sahne). Videodaki "/clock" kodu bu şeritte olmalı.</p>
+          <p>{mock ? "Vurgulu kod: videodaki kod (mock sahne)." : "Videoda gördüğün kod bu şeritte olmalı."}</p>
         </section>
       )}
 

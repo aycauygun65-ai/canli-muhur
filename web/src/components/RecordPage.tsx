@@ -222,7 +222,7 @@ export default function RecordPage({ mock }: { mock: boolean }) {
               <p className="mono">Özet: {receipt.txHash}</p>
             </>
           ) : (
-            <p className="result-title">Mühürlendi</p>
+            <p className="result-title">✓ Mühürlendi</p>
           )}
           <p className="mono">Süre: {receipt.ms} ms</p>
           <p className="mono">

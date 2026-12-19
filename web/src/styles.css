@@ -71,9 +71,12 @@ body {
 }
 
 .claim {
-  color: var(--ink-2);
-  font-size: 15px;
-  margin: 0 0 24px;
+  color: var(--ink);
+  font-size: clamp(20px, 3.2vw, 28px);
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 4px 0 24px;
+  max-width: 760px;
 }
 
 .page h1 {
@@ -175,11 +178,11 @@ a {
 }
 
 .result-card.ok {
-  border-color: rgba(123, 196, 127, 0.55);
+  border-color: var(--ok);
 }
 
 .result-card.bad {
-  border-color: rgba(255, 157, 148, 0.55);
+  border-color: var(--error);
 }
 
 .result-title {
@@ -276,6 +279,14 @@ a {
 
 .steps li[data-state="active"] {
   border-color: var(--ink);
+}
+
+.steps li[data-state="done"] {
+  border-color: var(--ok);
+}
+
+.steps li[data-state="done"] .step-status {
+  color: var(--ok);
 }
 
 .step-name {
