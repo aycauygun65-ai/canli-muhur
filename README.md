@@ -9,13 +9,13 @@ Monad Blitz Kayseri v2 (19 Aralık 2026) için etkinlikte yazıldı.
 | Kriter | Kanıt |
 | :--- | :--- |
 | Etkinlikte yazıldı | İlk commit 19 Aralık 2026; tüm geliştirme geçmişi bu repoda. |
-| Monad Testnet deploy & verify | _Kontrat adresi (`10143`) + MonadVision / Sourcify `full_match` linki (#2 / #12'de eklenecek)_ |
-| Manşet iddia canlı çalışıyor | _Canlı Vercel URL (`#/clock`, `#/record`, `#/verify`) (#9 / #12'de eklenecek)_ |
-| Gerçek ölçüm (mühürleme) | _Gerçek `txHash` + MonadVision linkleri, blok aralığı (`startBlock..endBlock`), makbuz süresi (ms) (#12'de eklenecek)_ |
-| Hata & sınır testleri | _1 sn kırpılmış video → kırmızı; 150+ blok geç mühür → `WindowExpired`; tekrar mühür → `AlreadySealed` (#11 / #12'de eklenecek)_ |
-| Sponsor relayer (`sealer`) cüzdanı | [`0xb38ea9Cec201f009D200954E5e2fe6CC012dDD66`](https://testnet.monadvision.com/address/0xb38ea9Cec201f009D200954E5e2fe6CC012dDD66) · Monad Testnet faucet ile `1.0 MON` fonlandı ([tx `0x83723ab4…8a0ca0`](https://testnet.monadvision.com/tx/0x83723ab43c4f035f8b3d8ca53acc2f502c62e898150c1dc2af9ff62f958a0ca0), blok `#89487593`) |
-| Kamerasız 5 sn jüri testi | _Gizli sekmede `#/verify` → 2 hazır örnek butonu (yeşil / kırmızı) (`web/public/samples/`)_ |
-| Demo videosu (≤90 sn) | _Video linki (#12'de eklenecek)_ |
+| Monad Testnet deploy & verify | [`0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b`](https://testnet.monadvision.com/address/0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b) (Chain ID `10143`, deployBlock `#89490573`, Sourcify `full_match`) |
+| Manşet iddia canlı çalışıyor | [https://canli-muhur-bound-pay.vercel.app](https://canli-muhur-bound-pay.vercel.app) (`#/clock`, `#/record`, `#/verify`) |
+| Gerçek ölçüm (mühürleme) | [tx `0x3383b30f…f19da45`](https://testnet.monadvision.com/tx/0x3383b30f82bcc7b8241ce7aef97fc64515990aca01c47e9d23bba35b0f19da45) · blok `#89494969–#89494989` · sunucu **`514 ms`** / istemci RTT **`1361 ms`** (`<1.5 sn`) |
+| Hata & sınır testleri | 1 sn kırpılmış video → kırmızı (`endBlock == 0`); 155 blok geç mühür → `400 WindowExpired`; tekrar mühür → `409 AlreadySealed`; boş hash → `400 EmptyHash` ([`docs/QA-RAPORU.md`](docs/QA-RAPORU.md)) |
+| Sponsor relayer (`sealer`) cüzdanı | [`0xb38ea9Cec201f009D200954E5e2fe6CC012dDD66`](https://testnet.monadvision.com/address/0xb38ea9Cec201f009D200954E5e2fe6CC012dDD66) · faucet ile `1.0 MON` fonlandı ([tx `0x83723ab4…8a0ca0`](https://testnet.monadvision.com/tx/0x83723ab43c4f035f8b3d8ca53acc2f502c62e898150c1dc2af9ff62f958a0ca0), QA sonrası bakiye `0.979600 MON`) |
+| Kamerasız 5 sn jüri testi | Gizli sekmede [`#/verify`](https://canli-muhur-bound-pay.vercel.app/#/verify) → 2 hazır örnek butonu: `orijinal.mp4` (`42.3 KB`, yeşil) & `kirpik.mp4` (`16.6 KB`, kırmızı) ([`web/public/samples/README.md`](web/public/samples/README.md)) |
+| Demo videosu (≤90 sn) | _Video linki (çekim & kurgu sonrası eklenecek; senaryo: [`docs/VIDEO-SENARYOSU.md`](docs/VIDEO-SENARYOSU.md))_ |
 
 ## Ne gerçek, ne simüle?
 
@@ -53,6 +53,8 @@ Canlı Mühür üç ayrı doğrulamayı birleştirir:
 
 - Kapsam ve görev planı: [`docs/SPEC.md`](docs/SPEC.md)
 - Donmuş arayüz sözleşmesi: [`docs/INTERFACE.md`](docs/INTERFACE.md)
+- Uçtan uca QA raporu: [`docs/QA-RAPORU.md`](docs/QA-RAPORU.md)
+- Hazır doğrulama örnekleri: [`web/public/samples/README.md`](web/public/samples/README.md)
 - OBS kayıt düzeni: [`docs/OBS-DUZENI.md`](docs/OBS-DUZENI.md)
 - ≤90 sn demo video senaryosu: [`docs/VIDEO-SENARYOSU.md`](docs/VIDEO-SENARYOSU.md)
 - Ajan kuralları: [`AGENTS.md`](AGENTS.md)
