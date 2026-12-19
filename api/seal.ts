@@ -43,12 +43,19 @@ const FALLBACK_SEAL_RPCS = [
 
 // AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
 const SEAL_GAS_LIMIT = 200_000n;
-const MIN_SPONSOR_BALANCE_WEI = 5_000_000_000_000_000n; // 0.005 MON
+// Gerçek Monad Testnet mühür maliyeti ~0.0204 MON (QA ölçümü); dinamik gas maliyeti ile birlikte kontrol edilir.
+const MIN_SPONSOR_BALANCE_WEI = 25_000_000_000_000_000n; // 0.025 MON
+const LOW_SPONSOR_BALANCE_WARN_WEI = 100_000_000_000_000_000n; // 0.1 MON
 // Toplam en kötü durum süresi Vercel varsayılan 10 sn maxDuration sınırının altında tutulur.
 const HTTP_RPC_TIMEOUT_MS = 4_000;
 const SYNC_TIMEOUT_MS = 3_000;
 const RECEIPT_POLL_INTERVAL_MS = 250;
 const RECEIPT_TIMEOUT_MS = 5_000;
+
+// Solidity custom error 4-byte seçicileri (RPC revert adını çözemezse ham hex eşleştirmesi için)
+const SELECTOR_EMPTY_HASH = "0x70df377c";
+const SELECTOR_ALREADY_SEALED = "0x423311c0";
+const SELECTOR_WINDOW_EXPIRED = "0x7bbfb6fe";
 
 const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -269,14 +276,18 @@ function mapContractError(err: unknown): { status: number; code: SealErrorCode; 
   }
 
   const text = err instanceof Error ? err.message : "";
-  if (text.includes("WindowExpired")) {
+  const lower = text.toLowerCase();
+  if (text.includes("WindowExpired") || lower.includes(SELECTOR_WINDOW_EXPIRED)) {
     return { status: 400, code: "WindowExpired", message: ERROR_MESSAGES.WindowExpired };
   }
-  if (text.includes("AlreadySealed")) {
+  if (text.includes("AlreadySealed") || lower.includes(SELECTOR_ALREADY_SEALED)) {
     return { status: 409, code: "AlreadySealed", message: ERROR_MESSAGES.AlreadySealed };
   }
-  if (text.includes("EmptyHash")) {
+  if (text.includes("EmptyHash") || lower.includes(SELECTOR_EMPTY_HASH)) {
     return { status: 400, code: "EmptyHash", message: ERROR_MESSAGES.EmptyHash };
+  }
+  if (lower.includes("insufficient funds") || lower.includes("insufficient balance")) {
+    return { status: 503, code: "Network", message: "Sponsor cüzdan bakiyesi yetersiz." };
   }
 
   return { status: 502, code: "Network", message: ERROR_MESSAGES.Network };
@@ -378,9 +389,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       publicClient.estimateFeesPerGas(),
     ]);
 
-    if (balance < MIN_SPONSOR_BALANCE_WEI) {
+    const estimatedMaxCostWei = SEAL_GAS_LIMIT * fees.maxFeePerGas;
+    const requiredBalanceWei =
+      estimatedMaxCostWei > MIN_SPONSOR_BALANCE_WEI ? estimatedMaxCostWei : MIN_SPONSOR_BALANCE_WEI;
+    if (balance < requiredBalanceWei) {
       sendError(res, 503, "Network", "Sponsor cüzdan bakiyesi yetersiz.");
       return;
+    }
+    if (balance < LOW_SPONSOR_BALANCE_WARN_WEI) {
+      res.setHeader?.("X-Sponsor-Balance-Low", "1");
     }
 
     const data = encodeFunctionData({

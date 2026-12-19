@@ -16,6 +16,7 @@ const VALID_ERROR_CODES = new Set<SealErrorCode>([
 
 const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 const ZERO_HASH = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const CLIENT_SEAL_TIMEOUT_MS = 12_000;
 
 export class SealError extends Error {
   readonly code: SealErrorCode;
@@ -60,6 +61,8 @@ export async function sealVideo(
   }
 
   const startedAt = performance.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), CLIENT_SEAL_TIMEOUT_MS);
   let response: Response;
 
   try {
@@ -72,9 +75,15 @@ export async function sealVideo(
         videoHash,
         startBlock: startBlock.toString(),
       }),
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new SealError("Network", "Sponsor servisi zaman aşımına uğradı; lütfen tekrar deneyin.");
+    }
     throw new SealError("Network", "Sponsor servisine ulaşılamadı.");
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   let payload: SealApiSuccess | SealApiError;
@@ -87,7 +96,11 @@ export async function sealVideo(
   if (!response.ok) {
     const errPayload = payload as SealApiError;
     const code = toSealErrorCode(errPayload.error);
-    throw new SealError(code, errPayload.message || DEFAULT_MESSAGES[code]);
+    const message =
+      typeof errPayload.message === "string" && errPayload.message.trim().length > 0
+        ? errPayload.message.trim()
+        : DEFAULT_MESSAGES[code];
+    throw new SealError(code, message);
   }
 
   const okPayload = payload as SealApiSuccess;
