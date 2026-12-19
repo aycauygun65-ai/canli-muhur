@@ -36,7 +36,10 @@ type SealErrorCode = "WindowExpired" | "AlreadySealed" | "EmptyHash" | "Network"
 
 const MONAD_CHAIN_ID = 10143;
 const DEFAULT_SEAL_RPC = "https://rpc-testnet.monadinfra.com";
-const FALLBACK_SEAL_RPC = "https://testnet-rpc.monad.xyz";
+const FALLBACK_SEAL_RPCS = [
+  "https://monad-testnet.drpc.org",
+  "https://testnet-rpc.monad.xyz",
+] as const;
 
 // AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
 const SEAL_GAS_LIMIT = 200_000n;
@@ -77,7 +80,7 @@ const monadTestnet = defineChain({
   nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 },
   rpcUrls: {
     default: {
-      http: [DEFAULT_SEAL_RPC, FALLBACK_SEAL_RPC],
+      http: [DEFAULT_SEAL_RPC, ...FALLBACK_SEAL_RPCS],
     },
   },
   blockExplorers: {
@@ -337,14 +340,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const primaryRpc =
     process.env.SEAL_RPC_URL?.trim() || process.env.MONAD_RPC_URL?.trim() || DEFAULT_SEAL_RPC;
   const fallbackRpcEnv = process.env.SEAL_FALLBACK_RPC_URL;
-  const fallbackRpc =
+  const fallbackList =
     fallbackRpcEnv !== undefined
-      ? fallbackRpcEnv.trim()
-      : primaryRpc === FALLBACK_SEAL_RPC
-        ? DEFAULT_SEAL_RPC
-        : FALLBACK_SEAL_RPC;
-  const transportUrls =
-    fallbackRpc && fallbackRpc !== primaryRpc ? [primaryRpc, fallbackRpc] : [primaryRpc];
+      ? fallbackRpcEnv
+          .split(",")
+          .map((u) => u.trim())
+          .filter(Boolean)
+      : [DEFAULT_SEAL_RPC, ...FALLBACK_SEAL_RPCS];
+  const transportUrls = Array.from(new Set([primaryRpc, ...fallbackList]));
   const transport = fallback(
     transportUrls.map((url) =>
       http(url, {
