@@ -17,4 +17,4 @@ Monad Blitz Kayseri v2 (19 Aralık 2026) için etkinlikte yazıldı.
 
 _Doldurulacak._
 
-Kapsam ve görevler: [`docs/SPEC.md`](docs/SPEC.md). Ajan kuralları: [`AGENTS.md`](AGENTS.md).
+Kapsam ve görevler: [`docs/SPEC.md`](docs/SPEC.md). Arayüz sözleşmesi: [`docs/INTERFACE.md`](docs/INTERFACE.md). Ajan kuralları: [`AGENTS.md`](AGENTS.md).
