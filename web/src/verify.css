@@ -1,0 +1,304 @@
+/* /verify sonuç sahnesi, sıralı blok kodu şeridi ve kod eşleştirme stilleri. */
+
+.verify-checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.verify-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  animation: verify-pulse 1s ease-in-out infinite;
+}
+
+.verify-stage {
+  position: relative;
+  overflow: hidden;
+  padding: 28px;
+  animation: verify-card-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.result-card.ok.verify-stage {
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(123, 196, 127, 0.14), transparent 60%),
+    rgba(246, 243, 236, 0.02);
+  border-color: rgba(123, 196, 127, 0.65);
+}
+
+.result-card.bad.verify-stage {
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(255, 157, 148, 0.14), transparent 60%),
+    rgba(246, 243, 236, 0.02);
+  border-color: rgba(255, 157, 148, 0.7);
+}
+
+.verify-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.verify-badge {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.verify-badge.ok {
+  background: rgba(123, 196, 127, 0.16);
+  color: var(--ok);
+  border: 2px solid var(--ok);
+  box-shadow: 0 0 24px rgba(123, 196, 127, 0.24);
+}
+
+.verify-badge.bad {
+  background: rgba(255, 157, 148, 0.16);
+  color: var(--error);
+  border: 2px solid var(--error);
+  box-shadow: 0 0 24px rgba(255, 157, 148, 0.22);
+}
+
+.verify-verdict-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.verify-verdict-body .result-title {
+  margin: 0 0 6px;
+  line-height: 1.3;
+}
+
+.verify-file {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.verify-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.verify-tx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.verify-tx-link:hover {
+  color: var(--ok);
+}
+
+.verify-matcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.verify-matcher-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.verify-matcher-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.verify-code-input {
+  width: 112px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 243, 236, 0.35);
+  background: var(--board);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.verify-code-input::placeholder {
+  color: var(--ink-2);
+  opacity: 0.45;
+  letter-spacing: 0.04em;
+  font-weight: 400;
+}
+
+.verify-code-input:focus-visible {
+  border-color: var(--ink);
+}
+
+.verify-clear-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.verify-clear-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.verify-match-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.verify-match-note.hit {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.verify-match-note.miss {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Sıralı beliren blok kodu hücreleri */
+.verify-strip .strip-cell {
+  min-width: 84px;
+  opacity: 0;
+  animation: verify-cell-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 35ms);
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    opacity 180ms ease;
+}
+
+.verify-strip.has-query .strip-cell:not(.verify-cell-match) {
+  filter: opacity(0.45);
+}
+
+.verify-strip .strip-cell.verify-cell-match {
+  background: var(--ink);
+  color: var(--board);
+  border-color: var(--ok);
+  font-weight: 700;
+  transform: translateY(-2px) scale(1.04);
+  box-shadow:
+    0 0 0 2px var(--ok),
+    0 0 22px rgba(123, 196, 127, 0.45);
+}
+
+.verify-strip .strip-cell.verify-cell-match .strip-num {
+  color: var(--board);
+  opacity: 0.8;
+}
+
+.verify-bad-hint {
+  margin: 12px 0 0;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+
+@keyframes verify-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes verify-cell-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes verify-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 480px) {
+  .verify-stage {
+    padding: 18px;
+  }
+
+  .verify-verdict {
+    gap: 12px;
+  }
+
+  .verify-badge {
+    width: 46px;
+    height: 46px;
+    font-size: 24px;
+  }
+
+  .verify-verdict-body .result-title {
+    font-size: 18px;
+  }
+
+  .verify-matcher {
+    padding: 12px;
+  }
+
+  .verify-strip .strip-cell {
+    flex: 1 1 78px;
+    min-width: 72px;
+    padding: 8px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verify-stage,
+  .verify-spinner,
+  .verify-strip .strip-cell {
+    animation: none;
+    opacity: 1;
+    transition: none;
+  }
+}
