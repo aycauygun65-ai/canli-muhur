@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { watchHeads, type Head } from "../lib/blocks";
 import { subscribeMockHeads } from "./mockHeads";
+import "../clock.css";
 
-// #/clock — tam ekran blok saati: kod ekranın ~%40'ı, altında blok no,
-// "Monad testnet · canlı" ve son güncelleme göstergesi.
-// ?mock=1: ağsız sahte akış (mockHeads), "mock" etiketiyle.
+// Tam ekran blok saati: kod ekranın ~%40'ı, altında blok no,
+// canlı durum satırı ve blok ritmi göstergesi.
 export default function ClockPage({ mock }: { mock: boolean }) {
   const [head, setHead] = useState<Head | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -25,8 +25,12 @@ export default function ClockPage({ mock }: { mock: boolean }) {
       <div className="clock-main">
         {head ? (
           <>
-            <p className="clock-code">{head.code}</p>
-            <p className="clock-block">#{head.number.toString()}</p>
+            <p key={`code-${head.code}`} className="clock-code clock-code-enter">
+              {head.code}
+            </p>
+            <p key={`blk-${head.number.toString()}`} className="clock-block clock-block-enter">
+              #{head.number.toString()}
+            </p>
             <p className="clock-live">
               <span className="live-dot" aria-hidden="true" />
               Monad testnet · canlı{age !== null ? ` · son güncelleme ${age} sn önce` : ""}
@@ -36,6 +40,7 @@ export default function ClockPage({ mock }: { mock: boolean }) {
           <p className="clock-code">····</p>
         )}
         {mock && <p className="clock-live">mock · ağsız prova</p>}
+        <p className="clock-cadence">≈0.4 sn/blok</p>
       </div>
       <nav className="site-nav clock-links" aria-label="Sayfalar">
         <a href="#/record">Kayıt</a>
