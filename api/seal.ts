@@ -41,12 +41,12 @@ const FALLBACK_SEAL_RPCS = [
   "https://testnet-rpc.monad.xyz",
 ] as const;
 
-// AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
+// Monad'da estimateGas çağrısı yerine sabit gas limiti kullanılır.
 const SEAL_GAS_LIMIT = 200_000n;
-// Gerçek Monad Testnet mühür maliyeti ~0.0204 MON (QA ölçümü); dinamik gas maliyeti ile birlikte kontrol edilir.
+// Tek mühür maliyeti için alt taban; dinamik gas maliyetiyle birlikte kontrol edilir.
 const MIN_SPONSOR_BALANCE_WEI = 25_000_000_000_000_000n; // 0.025 MON
 const LOW_SPONSOR_BALANCE_WARN_WEI = 100_000_000_000_000_000n; // 0.1 MON
-// Toplam en kötü durum süresi Vercel varsayılan 10 sn maxDuration sınırının altında tutulur.
+// Toplam en kötü durum süresi Vercel varsayılan 10 sn sınırının altında tutulur.
 const HTTP_RPC_TIMEOUT_MS = 4_000;
 const SYNC_TIMEOUT_MS = 3_000;
 const RECEIPT_POLL_INTERVAL_MS = 250;
@@ -69,7 +69,7 @@ const ERROR_MESSAGES: Record<SealErrorCode, string> = {
   Network: "Ağ veya sponsor servisi hatası; lütfen tekrar deneyin.",
 };
 
-// docs/INTERFACE.md donmuş kontrat arayüzü
+// CanliMuhur kontrat arayüzü
 const CANLI_MUHUR_ABI = parseAbi([
   "struct Seal { uint64 startBlock; uint64 endBlock; uint64 sealedAt; address sealer; bytes32 startHash; }",
   "error EmptyHash()",
@@ -300,8 +300,8 @@ function sendError(res: ApiResponse, status: number, error: SealErrorCode, messa
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   res.setHeader?.("Cache-Control", "no-store");
 
-  // INTERFACE.md: 4xx error kodu yalnız WindowExpired|AlreadySealed|EmptyHash; 5xx -> Network.
-  // POST dışındaki yöntemler protokol düzeyi 405 döner (istemci seal.ts bilinmeyen/eksik error'ı Network'e düşürür).
+  // 4xx hata kodu yalnız kontrat hataları (WindowExpired|AlreadySealed|EmptyHash), 5xx -> Network.
+  // POST dışındaki yöntemler protokol düzeyi 405 döner.
   if (req.method !== "POST") {
     res.setHeader?.("Allow", "POST");
     res.status(405).json({ message: "Yalnız POST istekleri kabul edilir." });

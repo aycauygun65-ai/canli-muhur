@@ -1,5 +1,6 @@
 {
   "name": "canli-muhur-web",
+  "description": "Canlı Mühür web arayüzü (Blok Saati, Kayıt ve Doğrulama)",
   "private": true,
   "version": "0.1.0",
   "type": "module",

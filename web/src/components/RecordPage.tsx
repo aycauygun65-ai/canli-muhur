@@ -105,7 +105,7 @@ export default function RecordPage({ mock }: { mock: boolean }) {
       const hash = await sha256File(blob);
       setPhase("sealing");
       if (mock) {
-        await wait(600); // prova videosunda adım görünsün diye kısa bekleme
+        await wait(600); // mock modda geçiş adımını göstermek için kısa bekleme
         const url = URL.createObjectURL(blob);
         urlRef.current = url;
         setReceipt({

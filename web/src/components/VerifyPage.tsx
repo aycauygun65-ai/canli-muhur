@@ -5,9 +5,8 @@ import { mockHash } from "./mockHeads";
 import { verifySeal } from "../lib/verify";
 import SiteHeader from "./SiteHeader";
 
-// #/verify — sürükle-bırak dosya -> sha256File -> verifySeal (INTERFACE.md).
-// Gerçek mod: lib/verify.ts verifySeal (deployments.json adresi). ?mock=1:
-// dosyasız prova için aşağıdaki mockVerifySeal aynı imzalı sahte sonuç döner.
+// #/verify — sürükle-bırak dosya -> SHA-256 -> zincirde mühür ve blok kodu doğrulaması.
+// ?mock=1 modunda ağsız önizleme için aşağıdaki mockVerifySeal kullanılır.
 type Expected = { number: bigint; code: string };
 type VerifyResult = {
   startBlock: bigint;
@@ -34,7 +33,7 @@ async function mockVerifySeal(): Promise<VerifyResult> {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// K4 örnek dosyaları bu adlarla geldiğinde gerçek modda da çalışır.
+// Hazır örnek videolar (web/public/samples/).
 const SAMPLE_FILES = {
   orijinal: "samples/orijinal.mp4",
   kirpik: "samples/kirpik.mp4",
@@ -71,7 +70,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
     setState({ kind: "checking", name });
     try {
       if (mock) {
-        await wait(500); // prova videosunda sonuç görünsün diye kısa bekleme
+        await wait(500); // mock modda geçiş adımını göstermek için kısa bekleme
         if (kind === "kirpik") {
           setState({ kind: "red", name, message: "Kayıt yok ya da dosya değiştirilmiş" });
           return;
