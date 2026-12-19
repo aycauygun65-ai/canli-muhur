@@ -1,15 +1,19 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   BaseError,
   ContractFunctionRevertedError,
   MethodNotFoundRpcError,
   MethodNotSupportedRpcError,
+  TimeoutError,
+  WaitForTransactionReceiptTimeoutError,
   createPublicClient,
-  createWalletClient,
   defineChain,
+  encodeFunctionData,
   fallback,
   http,
+  keccak256,
   parseAbi,
   type Address,
   type Hex,
@@ -37,6 +41,7 @@ const FALLBACK_SEAL_RPC = "https://testnet-rpc.monad.xyz";
 // AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
 const SEAL_GAS_LIMIT = 200_000n;
 const MIN_SPONSOR_BALANCE_WEI = 5_000_000_000_000_000n; // 0.005 MON
+const SYNC_TIMEOUT_MS = 4_000;
 const RECEIPT_POLL_INTERVAL_MS = 250;
 const RECEIPT_TIMEOUT_MS = 15_000;
 
@@ -119,6 +124,7 @@ function resolveContractAddress(): Address | null {
   }
 
   const candidates = [
+    fileURLToPath(new URL("../web/src/deployments.json", import.meta.url)),
     resolve(process.cwd(), "web/src/deployments.json"),
     resolve(process.cwd(), "src/deployments.json"),
   ];
@@ -149,6 +155,16 @@ function normalizePrivateKey(raw: string | undefined): Hex | null {
 }
 
 function parseBody(body: unknown): { videoHash?: unknown; startBlock?: unknown } | null {
+  if (body instanceof Uint8Array || Buffer.isBuffer(body)) {
+    try {
+      const parsed = JSON.parse(Buffer.from(body).toString("utf8")) as unknown;
+      if (parsed && typeof parsed === "object") {
+        return parsed as { videoHash?: unknown; startBlock?: unknown };
+      }
+    } catch {
+      return null;
+    }
+  }
   if (body && typeof body === "object") {
     return body as { videoHash?: unknown; startBlock?: unknown };
   }
@@ -177,9 +193,7 @@ function parseStartBlock(raw: unknown): bigint | null {
 }
 
 /**
- * RPC eth_sendRawTransactionSync yöntemini hiç desteklemiyorsa (işlem ağa hiç
- * gönderilmemişse) true döner. Zaman aşımı veya belirsiz ağ hatalarında false
- * dönerek yinelenen tx gönderimini engeller.
+ * RPC eth_sendRawTransactionSync yöntemini hiç desteklemiyorsa true döner.
  */
 function isSyncMethodUnsupported(err: unknown): boolean {
   if (err instanceof BaseError) {
@@ -196,6 +210,22 @@ function isSyncMethodUnsupported(err: unknown): boolean {
     text.includes("does not exist/is not available") ||
     (text.includes("eth_sendrawtransactionsync") && text.includes("unsupported"))
   );
+}
+
+/**
+ * eth_sendRawTransactionSync zaman aşımına uğradıysa (tx ağa gitmiş olabilir)
+ * aynı txHash üzerinde 250 ms polling'e geçmek için true döner.
+ */
+function isSyncTimeout(err: unknown): boolean {
+  if (err instanceof BaseError) {
+    const timeout = err.walk(
+      (e) => e instanceof TimeoutError || e instanceof WaitForTransactionReceiptTimeoutError,
+    );
+    if (timeout) return true;
+  }
+
+  const text = (err instanceof Error ? err.message : "").toLowerCase();
+  return text.includes("timed out") || text.includes("timeout");
 }
 
 function mapContractError(err: unknown): { status: number; code: SealErrorCode; message: string } {
@@ -286,69 +316,101 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
 
   const primaryRpc =
     process.env.SEAL_RPC_URL?.trim() || process.env.MONAD_RPC_URL?.trim() || DEFAULT_SEAL_RPC;
+  const fallbackRpcEnv = process.env.SEAL_FALLBACK_RPC_URL;
+  const fallbackRpc =
+    fallbackRpcEnv !== undefined
+      ? fallbackRpcEnv.trim()
+      : primaryRpc === FALLBACK_SEAL_RPC
+        ? DEFAULT_SEAL_RPC
+        : FALLBACK_SEAL_RPC;
   const transportUrls =
-    primaryRpc === FALLBACK_SEAL_RPC
-      ? [primaryRpc, DEFAULT_SEAL_RPC]
-      : [primaryRpc, FALLBACK_SEAL_RPC];
-  const transport = fallback(transportUrls.map((url) => http(url, { timeout: 10_000 })));
+    fallbackRpc && fallbackRpc !== primaryRpc ? [primaryRpc, fallbackRpc] : [primaryRpc];
+  const transport = fallback(
+    transportUrls.map((url) =>
+      http(url, {
+        batch: { batchSize: 10, wait: 0 },
+        timeout: 10_000,
+      }),
+    ),
+  );
 
   const account = privateKeyToAccount(privateKey);
   const publicClient = createPublicClient({ chain: monadTestnet, transport });
-  const walletClient = createWalletClient({ chain: monadTestnet, account, transport });
 
   const startedAt = Date.now();
 
   try {
-    const balance = await publicClient.getBalance({ address: account.address });
+    // Tek paralel batch RTT: bakiye, sabit gas ön doğrulama (simulateContract), nonce ve gas ücretleri.
+    const [balance, , nonce, fees] = await Promise.all([
+      publicClient.getBalance({ address: account.address }),
+      publicClient.simulateContract({
+        account,
+        address: contractAddress,
+        abi: CANLI_MUHUR_ABI,
+        functionName: "seal",
+        args: [videoHash as Hex, startBlock],
+        gas: SEAL_GAS_LIMIT,
+      }),
+      publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }),
+      publicClient.estimateFeesPerGas(),
+    ]);
+
     if (balance < MIN_SPONSOR_BALANCE_WEI) {
       sendError(res, 503, "Network", "Sponsor cüzdan bakiyesi yetersiz.");
       return;
     }
 
-    // Sabit gas limiti ile ön doğrulama (eth_estimateGas çağrılmaz, revert nedenini yakalar)
-    await publicClient.simulateContract({
-      account,
-      address: contractAddress,
+    // İşlemi tek nonce ile yerel imzala: sync takılırsa aynı txHash üzerinde 250ms polling yapılır (çift tx imkansız).
+    const data = encodeFunctionData({
       abi: CANLI_MUHUR_ABI,
       functionName: "seal",
       args: [videoHash as Hex, startBlock],
-      gas: SEAL_GAS_LIMIT,
     });
+
+    const serializedTransaction = await account.signTransaction({
+      type: "eip1559",
+      chainId: MONAD_CHAIN_ID,
+      to: contractAddress,
+      data,
+      gas: SEAL_GAS_LIMIT,
+      nonce,
+      maxFeePerGas: fees.maxFeePerGas,
+      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    });
+    const txHash = keccak256(serializedTransaction);
 
     let receipt: TransactionReceipt;
     try {
-      receipt = await walletClient.writeContractSync({
-        address: contractAddress,
-        abi: CANLI_MUHUR_ABI,
-        functionName: "seal",
-        args: [videoHash as Hex, startBlock],
-        gas: SEAL_GAS_LIMIT,
+      receipt = await publicClient.sendRawTransactionSync({
+        serializedTransaction,
+        throwOnReceiptRevert: false,
+        timeout: SYNC_TIMEOUT_MS,
       });
     } catch (syncErr) {
-      // Yalnız RPC eth_sendRawTransactionSync yöntemini hiç desteklemiyorsa writeContract + 250ms polling'e düş.
-      // Zaman aşımı veya belirsiz ağ hatasında tx zincire gitmiş olabileceğinden yinelenen gönderim yapılmaz.
-      if (!isSyncMethodUnsupported(syncErr)) {
+      if (isSyncMethodUnsupported(syncErr)) {
+        // RPC eth_sendRawTransactionSync desteklemiyor: aynı imzalı işlemi yayınla ve 250ms polling yap.
+        const hash = await publicClient.sendRawTransaction({ serializedTransaction });
+        receipt = await publicClient.waitForTransactionReceipt({
+          hash,
+          pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+          timeout: RECEIPT_TIMEOUT_MS,
+        });
+      } else if (isSyncTimeout(syncErr)) {
+        // Sync zaman aşımında aynı txHash üzerinde 250ms polling ile makbuzu bekle (yeni tx/nonce üretilmez).
+        receipt = await publicClient.waitForTransactionReceipt({
+          hash: txHash,
+          pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+          timeout: RECEIPT_TIMEOUT_MS,
+        });
+      } else {
         const mapped = mapContractError(syncErr);
         sendError(res, mapped.status, mapped.code, mapped.message);
         return;
       }
-
-      const txHash = await walletClient.writeContract({
-        address: contractAddress,
-        abi: CANLI_MUHUR_ABI,
-        functionName: "seal",
-        args: [videoHash as Hex, startBlock],
-        gas: SEAL_GAS_LIMIT,
-      });
-      receipt = await publicClient.waitForTransactionReceipt({
-        hash: txHash,
-        pollingInterval: RECEIPT_POLL_INTERVAL_MS,
-        timeout: RECEIPT_TIMEOUT_MS,
-      });
     }
 
     if (receipt.status === "reverted") {
-      // Yarış durumunda revert nedenini zincirden ayırt et: zaten mühürlüyse AlreadySealed, aksi halde WindowExpired
+      // Yarış durumunda revert nedenini zincirden ayırt et: zaten mühürlüyse AlreadySealed, aksi halde WindowExpired.
       try {
         const existing = await publicClient.readContract({
           address: contractAddress,
