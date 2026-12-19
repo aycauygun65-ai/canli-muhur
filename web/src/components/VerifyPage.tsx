@@ -4,6 +4,7 @@ import { blockCode } from "../lib/code";
 import { mockHash } from "./mockHeads";
 import { verifySeal } from "../lib/verify";
 import SiteHeader from "./SiteHeader";
+import SiteFooter from "./SiteFooter";
 
 // #/verify — sürükle-bırak dosya -> SHA-256 -> zincirde mühür ve blok kodu doğrulaması.
 // ?mock=1 modunda ağsız önizleme için aşağıdaki mockVerifySeal kullanılır.
@@ -173,6 +174,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
         <strong>Ethereum (Simülasyon):</strong> 12 sn blokla kod 12 sn sabit kalır; Monad'da 0.4
         sn'de akar.
       </p>
+      <SiteFooter />
     </main>
   );
 }

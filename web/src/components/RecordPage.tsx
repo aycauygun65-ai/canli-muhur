@@ -4,6 +4,7 @@ import { sha256File } from "../lib/hash";
 import { sealVideo, SealError } from "../lib/seal";
 import { subscribeMockHeads } from "./mockHeads";
 import SiteHeader from "./SiteHeader";
+import SiteFooter from "./SiteFooter";
 
 // #/record — kamera kaydı (masaüstü Chrome, MediaRecorder). Kayıt başında son
 // Head.number = startBlock; bitişte sha256File -> sealVideo -> makbuz + indirme.
@@ -245,6 +246,7 @@ export default function RecordPage({ mock }: { mock: boolean }) {
           </a>
         </section>
       )}
+      <SiteFooter />
     </main>
   );
 }

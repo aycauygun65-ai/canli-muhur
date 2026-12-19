@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./shell.css";
 import ClockPage from "./components/ClockPage";
 import RecordPage from "./components/RecordPage";
 import VerifyPage from "./components/VerifyPage";

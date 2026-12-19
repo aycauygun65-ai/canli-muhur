@@ -1,0 +1,68 @@
+/* Ortak kabuk: marka, footer, köşe/gölge ve odak tutarlılığı. Sayfa stilleri styles.cssdedir. */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-mark {
+  flex: none;
+}
+
+.site-footer {
+  margin-top: 48px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.site-footer a {
+  color: var(--ink-2);
+}
+
+/* Köşe ve gölge tutarlılığı: kontroller 10px, kartlar 16px yarıçap. */
+.btn,
+.strip-cell,
+.live-chip,
+.mock-badge {
+  border-radius: 10px;
+}
+
+.result-card,
+.drop,
+.steps li,
+video.preview,
+.preview-placeholder {
+  border-radius: 16px;
+}
+
+.result-card,
+.steps li {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+/* Odak halkaları: klavye odağı her etkileşimli öğede görünür. */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding-inline: 16px;
+  }
+
+  .site-nav {
+    gap: 14px;
+  }
+
+  .site-footer {
+    gap: 6px;
+  }
+}
