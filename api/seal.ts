@@ -41,9 +41,11 @@ const FALLBACK_SEAL_RPC = "https://testnet-rpc.monad.xyz";
 // AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
 const SEAL_GAS_LIMIT = 200_000n;
 const MIN_SPONSOR_BALANCE_WEI = 5_000_000_000_000_000n; // 0.005 MON
-const SYNC_TIMEOUT_MS = 4_000;
+// Toplam en kötü durum süresi Vercel varsayılan 10 sn maxDuration sınırının altında tutulur.
+const HTTP_RPC_TIMEOUT_MS = 4_000;
+const SYNC_TIMEOUT_MS = 3_000;
 const RECEIPT_POLL_INTERVAL_MS = 250;
-const RECEIPT_TIMEOUT_MS = 15_000;
+const RECEIPT_TIMEOUT_MS = 5_000;
 
 const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -91,6 +93,24 @@ const WINDOW_MS = 60_000;
 
 const recentTimestamps: number[] = [];
 let totalSealAttempts = 0;
+
+// Aynı sıcak serverless örneğinde eşzamanlı isteklerin aynı nonce ile imzalamasını engeller.
+let nonceLockTail: Promise<void> = Promise.resolve();
+const nextLocalNonceBySender = new Map<string, number>();
+
+async function withNonceLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = nonceLockTail;
+  let release!: () => void;
+  nonceLockTail = new Promise<void>((resolveLock) => {
+    release = resolveLock;
+  });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
 
 function parsePositiveInt(raw: string | undefined, fallbackValue: number): number {
   if (!raw) return fallbackValue;
@@ -329,7 +349,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     transportUrls.map((url) =>
       http(url, {
         batch: { batchSize: 10, wait: 0 },
-        timeout: 10_000,
+        timeout: HTTP_RPC_TIMEOUT_MS,
       }),
     ),
   );
@@ -341,7 +361,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
 
   try {
     // Tek paralel batch RTT: bakiye, sabit gas ön doğrulama (simulateContract), nonce ve gas ücretleri.
-    const [balance, , nonce, fees] = await Promise.all([
+    const [balance, , pendingNonce, fees] = await Promise.all([
       publicClient.getBalance({ address: account.address }),
       publicClient.simulateContract({
         account,
@@ -360,54 +380,72 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return;
     }
 
-    // İşlemi tek nonce ile yerel imzala: sync takılırsa aynı txHash üzerinde 250ms polling yapılır (çift tx imkansız).
     const data = encodeFunctionData({
       abi: CANLI_MUHUR_ABI,
       functionName: "seal",
       args: [videoHash as Hex, startBlock],
     });
 
-    const serializedTransaction = await account.signTransaction({
-      type: "eip1559",
-      chainId: MONAD_CHAIN_ID,
-      to: contractAddress,
-      data,
-      gas: SEAL_GAS_LIMIT,
-      nonce,
-      maxFeePerGas: fees.maxFeePerGas,
-      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-    });
-    const txHash = keccak256(serializedTransaction);
+    // Nonce tahsisi + yerel imzalama + ilk gönderim kilit altında seri yürütülür (ekstra RTT olmadan nonce çakışması yok).
+    const senderKey = account.address.toLowerCase();
+    const submission = await withNonceLock(async (): Promise<
+      | { kind: "receipt"; receipt: TransactionReceipt }
+      | { kind: "poll"; txHash: Hex }
+      | { kind: "error"; err: unknown }
+    > => {
+      const localNext = nextLocalNonceBySender.get(senderKey) ?? 0;
+      const nonce = Math.max(pendingNonce, localNext);
 
-    let receipt: TransactionReceipt;
-    try {
-      receipt = await publicClient.sendRawTransactionSync({
-        serializedTransaction,
-        throwOnReceiptRevert: false,
-        timeout: SYNC_TIMEOUT_MS,
+      const serializedTransaction = await account.signTransaction({
+        type: "eip1559",
+        chainId: MONAD_CHAIN_ID,
+        to: contractAddress,
+        data,
+        gas: SEAL_GAS_LIMIT,
+        nonce,
+        maxFeePerGas: fees.maxFeePerGas,
+        maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
       });
-    } catch (syncErr) {
-      if (isSyncMethodUnsupported(syncErr)) {
-        // RPC eth_sendRawTransactionSync desteklemiyor: aynı imzalı işlemi yayınla ve 250ms polling yap.
-        const hash = await publicClient.sendRawTransaction({ serializedTransaction });
-        receipt = await publicClient.waitForTransactionReceipt({
-          hash,
-          pollingInterval: RECEIPT_POLL_INTERVAL_MS,
-          timeout: RECEIPT_TIMEOUT_MS,
+      const txHash = keccak256(serializedTransaction);
+
+      try {
+        const receipt = await publicClient.sendRawTransactionSync({
+          serializedTransaction,
+          throwOnReceiptRevert: false,
+          timeout: SYNC_TIMEOUT_MS,
         });
-      } else if (isSyncTimeout(syncErr)) {
-        // Sync zaman aşımında aynı txHash üzerinde 250ms polling ile makbuzu bekle (yeni tx/nonce üretilmez).
-        receipt = await publicClient.waitForTransactionReceipt({
-          hash: txHash,
-          pollingInterval: RECEIPT_POLL_INTERVAL_MS,
-          timeout: RECEIPT_TIMEOUT_MS,
-        });
-      } else {
-        const mapped = mapContractError(syncErr);
-        sendError(res, mapped.status, mapped.code, mapped.message);
-        return;
+        nextLocalNonceBySender.set(senderKey, nonce + 1);
+        return { kind: "receipt", receipt };
+      } catch (syncErr) {
+        if (isSyncMethodUnsupported(syncErr)) {
+          // RPC eth_sendRawTransactionSync desteklemiyor: aynı imzalı işlemi yayınla ve 250ms polling yap.
+          const hash = await publicClient.sendRawTransaction({ serializedTransaction });
+          nextLocalNonceBySender.set(senderKey, nonce + 1);
+          return { kind: "poll", txHash: hash };
+        }
+        if (isSyncTimeout(syncErr)) {
+          // Sync zaman aşımında işlem ağa gitmiş olabilir: nonce'ı ilerlet ve aynı txHash üzerinde 250ms polling yap.
+          nextLocalNonceBySender.set(senderKey, nonce + 1);
+          return { kind: "poll", txHash };
+        }
+        return { kind: "error", err: syncErr };
       }
+    });
+
+    if (submission.kind === "error") {
+      const mapped = mapContractError(submission.err);
+      sendError(res, mapped.status, mapped.code, mapped.message);
+      return;
     }
+
+    const receipt: TransactionReceipt =
+      submission.kind === "receipt"
+        ? submission.receipt
+        : await publicClient.waitForTransactionReceipt({
+            hash: submission.txHash,
+            pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+            timeout: RECEIPT_TIMEOUT_MS,
+          });
 
     if (receipt.status === "reverted") {
       // Yarış durumunda revert nedenini zincirden ayırt et: zaten mühürlüyse AlreadySealed, aksi halde WindowExpired.
