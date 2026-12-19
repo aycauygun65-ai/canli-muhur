@@ -5,7 +5,7 @@ import type { Head } from "../lib/blocks";
 // arayüzde "mock" etiketiyle gösterilir. Kod yine tek kaynaktan (blockCode).
 const MOCK_BASE = 18_500_000;
 
-function mockHash(n: number): `0x${string}` {
+export function mockHash(n: number): `0x${string}` {
   let v = (n * 2654435761) >>> 0;
   let hex = "0x";
   for (let i = 0; i < 16; i++) {
