@@ -9,7 +9,7 @@ Monad Blitz Kayseri v2 (19 Aralık 2026) için etkinlikte yazıldı.
 | Kriter | Kanıt |
 | :--- | :--- |
 | Etkinlikte yazıldı | İlk commit 19 Aralık 2026; tüm geliştirme geçmişi bu repoda. |
-| Monad Testnet deploy & verify | [`0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b`](https://testnet.monadvision.com/address/0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b) (Chain ID `10143`, deployBlock `#89490573`, Sourcify `full_match`) |
+| Monad Testnet deploy & verify | [`0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b`](https://testnet.monadvision.com/address/0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b) (Chain ID `10143`, deployBlock `#89490573`, [Sourcify `exact_match`](https://repo.sourcify.dev/10143/0xD6A45886Cdb003002F5C70b21ADd76B59F4B4c8b)) |
 | Manşet iddia canlı çalışıyor | [https://canli-muhur-bound-pay.vercel.app](https://canli-muhur-bound-pay.vercel.app) (`#/clock`, `#/record`, `#/verify`) |
 | Gerçek ölçüm (mühürleme) | [tx `0x3383b30f…f19da45`](https://testnet.monadvision.com/tx/0x3383b30f82bcc7b8241ce7aef97fc64515990aca01c47e9d23bba35b0f19da45) · blok `#89494969–#89494989` · sunucu **`514 ms`** / istemci RTT **`1361 ms`** (`<1.5 sn`) |
 | Hata & sınır testleri | 1 sn kırpılmış video → kırmızı (`endBlock == 0`); 155 blok geç mühür → `400 WindowExpired`; tekrar mühür → `409 AlreadySealed`; boş hash → `400 EmptyHash` ([`docs/QA-RAPORU.md`](docs/QA-RAPORU.md)) |
