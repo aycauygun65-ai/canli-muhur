@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import {
   BaseError,
   ContractFunctionRevertedError,
+  MethodNotFoundRpcError,
+  MethodNotSupportedRpcError,
   createPublicClient,
   createWalletClient,
   defineChain,
@@ -52,12 +54,14 @@ const ERROR_MESSAGES: Record<SealErrorCode, string> = {
 
 // docs/INTERFACE.md donmuş kontrat arayüzü
 const CANLI_MUHUR_ABI = parseAbi([
+  "struct Seal { uint64 startBlock; uint64 endBlock; uint64 sealedAt; address sealer; bytes32 startHash; }",
   "error EmptyHash()",
   "error AlreadySealed()",
   "error WindowExpired()",
   "event Sealed(bytes32 indexed videoHash, uint256 startBlock, uint256 endBlock, bytes32 startHash, address sealer)",
   "function MAX_WINDOW() view returns (uint256)",
   "function seal(bytes32 videoHash, uint256 startBlock) external",
+  "function getSeal(bytes32 videoHash) view returns (Seal)",
 ]);
 
 const monadTestnet = defineChain({
@@ -89,15 +93,19 @@ function parsePositiveInt(raw: string | undefined, fallbackValue: number): numbe
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue;
 }
 
-function checkGlobalRateLimit(now: number): string | null {
+function checkGlobalRateLimit(now: number): { message: string; retryAfterSec?: number } | null {
   while (recentTimestamps.length > 0 && now - recentTimestamps[0] >= WINDOW_MS) {
     recentTimestamps.shift();
   }
   if (totalSealAttempts >= GLOBAL_SEAL_CAP) {
-    return "Sponsor relayer global mühür üst sınırına ulaştı.";
+    return { message: "Sponsor relayer global mühür üst sınırına ulaştı." };
   }
   if (recentTimestamps.length >= MAX_REQUESTS_PER_MINUTE) {
-    return "Çok fazla istek gönderildi; lütfen kısa süre sonra tekrar deneyin.";
+    const retryAfterSec = Math.max(1, Math.ceil((WINDOW_MS - (now - recentTimestamps[0])) / 1_000));
+    return {
+      message: "Çok fazla istek gönderildi; lütfen kısa süre sonra tekrar deneyin.",
+      retryAfterSec,
+    };
   }
   recentTimestamps.push(now);
   totalSealAttempts += 1;
@@ -168,6 +176,28 @@ function parseStartBlock(raw: unknown): bigint | null {
   return null;
 }
 
+/**
+ * RPC eth_sendRawTransactionSync yöntemini hiç desteklemiyorsa (işlem ağa hiç
+ * gönderilmemişse) true döner. Zaman aşımı veya belirsiz ağ hatalarında false
+ * dönerek yinelenen tx gönderimini engeller.
+ */
+function isSyncMethodUnsupported(err: unknown): boolean {
+  if (err instanceof BaseError) {
+    const unsupported = err.walk(
+      (e) => e instanceof MethodNotFoundRpcError || e instanceof MethodNotSupportedRpcError,
+    );
+    if (unsupported) return true;
+  }
+
+  const text = (err instanceof Error ? err.message : "").toLowerCase();
+  return (
+    text.includes("method not found") ||
+    text.includes("method not supported") ||
+    text.includes("does not exist/is not available") ||
+    (text.includes("eth_sendrawtransactionsync") && text.includes("unsupported"))
+  );
+}
+
 function mapContractError(err: unknown): { status: number; code: SealErrorCode; message: string } {
   if (err instanceof BaseError) {
     const revertErr = err.walk((e) => e instanceof ContractFunctionRevertedError);
@@ -206,15 +236,21 @@ function sendError(res: ApiResponse, status: number, error: SealErrorCode, messa
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   res.setHeader?.("Cache-Control", "no-store");
 
+  // INTERFACE.md: 4xx error kodu yalnız WindowExpired|AlreadySealed|EmptyHash; 5xx -> Network.
+  // POST dışındaki yöntemler protokol düzeyi 405 döner (istemci seal.ts bilinmeyen/eksik error'ı Network'e düşürür).
   if (req.method !== "POST") {
     res.setHeader?.("Allow", "POST");
-    sendError(res, 405, "Network", "Yalnız POST istekleri kabul edilir.");
+    res.status(405).json({ message: "Yalnız POST istekleri kabul edilir." });
     return;
   }
 
-  const rateLimitMessage = checkGlobalRateLimit(Date.now());
-  if (rateLimitMessage) {
-    sendError(res, 429, "Network", rateLimitMessage);
+  // Global hız/kapasite üst sınırı: servis kapasitesi korunduğu için 503 + Network döner.
+  const rateLimit = checkGlobalRateLimit(Date.now());
+  if (rateLimit) {
+    if (rateLimit.retryAfterSec !== undefined) {
+      res.setHeader?.("Retry-After", String(rateLimit.retryAfterSec));
+    }
+    sendError(res, 503, "Network", rateLimit.message);
     return;
   }
 
@@ -248,8 +284,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
 
-  const primaryRpc = process.env.SEAL_RPC_URL?.trim() || process.env.MONAD_RPC_URL?.trim() || DEFAULT_SEAL_RPC;
-  const transportUrls = primaryRpc === FALLBACK_SEAL_RPC ? [primaryRpc, DEFAULT_SEAL_RPC] : [primaryRpc, FALLBACK_SEAL_RPC];
+  const primaryRpc =
+    process.env.SEAL_RPC_URL?.trim() || process.env.MONAD_RPC_URL?.trim() || DEFAULT_SEAL_RPC;
+  const transportUrls =
+    primaryRpc === FALLBACK_SEAL_RPC
+      ? [primaryRpc, DEFAULT_SEAL_RPC]
+      : [primaryRpc, FALLBACK_SEAL_RPC];
   const transport = fallback(transportUrls.map((url) => http(url, { timeout: 10_000 })));
 
   const account = privateKeyToAccount(privateKey);
@@ -285,14 +325,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         gas: SEAL_GAS_LIMIT,
       });
     } catch (syncErr) {
-      // Özel kontrat hatasıysa tekrar göndermeden dön
-      const mapped = mapContractError(syncErr);
-      if (mapped.code !== "Network") {
+      // Yalnız RPC eth_sendRawTransactionSync yöntemini hiç desteklemiyorsa writeContract + 250ms polling'e düş.
+      // Zaman aşımı veya belirsiz ağ hatasında tx zincire gitmiş olabileceğinden yinelenen gönderim yapılmaz.
+      if (!isSyncMethodUnsupported(syncErr)) {
+        const mapped = mapContractError(syncErr);
         sendError(res, mapped.status, mapped.code, mapped.message);
         return;
       }
 
-      // RPC eth_sendRawTransactionSync desteklemiyorsa veya zaman aşımına uğradıysa 250ms polling'e düş
       const txHash = await walletClient.writeContract({
         address: contractAddress,
         abi: CANLI_MUHUR_ABI,
@@ -308,7 +348,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     }
 
     if (receipt.status === "reverted") {
-      sendError(res, 400, "WindowExpired", "Mühürleme işlemi zincirde geri döndü (pencere dolmuş veya daha önce mühürlenmiş olabilir).");
+      // Yarış durumunda revert nedenini zincirden ayırt et: zaten mühürlüyse AlreadySealed, aksi halde WindowExpired
+      try {
+        const existing = await publicClient.readContract({
+          address: contractAddress,
+          abi: CANLI_MUHUR_ABI,
+          functionName: "getSeal",
+          args: [videoHash as Hex],
+        });
+        if (existing.endBlock > 0n) {
+          sendError(res, 409, "AlreadySealed", ERROR_MESSAGES.AlreadySealed);
+          return;
+        }
+      } catch {
+        // getSeal okunamazsa pencere hatasına düş
+      }
+      sendError(res, 400, "WindowExpired", ERROR_MESSAGES.WindowExpired);
       return;
     }
 
