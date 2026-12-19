@@ -1,0 +1,325 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  createPublicClient,
+  createWalletClient,
+  defineChain,
+  fallback,
+  http,
+  parseAbi,
+  type Address,
+  type Hex,
+  type TransactionReceipt,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+type ApiRequest = {
+  method?: string;
+  body?: unknown;
+};
+
+type ApiResponse = {
+  status: (code: number) => ApiResponse;
+  json: (body: unknown) => void;
+  setHeader?: (name: string, value: string) => void;
+};
+
+type SealErrorCode = "WindowExpired" | "AlreadySealed" | "EmptyHash" | "Network";
+
+const MONAD_CHAIN_ID = 10143;
+const DEFAULT_SEAL_RPC = "https://rpc-testnet.monadinfra.com";
+const FALLBACK_SEAL_RPC = "https://testnet-rpc.monad.xyz";
+
+// AGENTS.md: Monad'da estimateGas yerine sabit gas limiti kullanılır.
+const SEAL_GAS_LIMIT = 200_000n;
+const MIN_SPONSOR_BALANCE_WEI = 5_000_000_000_000_000n; // 0.005 MON
+const RECEIPT_POLL_INTERVAL_MS = 250;
+const RECEIPT_TIMEOUT_MS = 15_000;
+
+const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const PRIVATE_KEY_RE = /^0x[0-9a-fA-F]{64}$/;
+const ZERO_HASH = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+const ERROR_MESSAGES: Record<SealErrorCode, string> = {
+  WindowExpired: "Kayıt penceresi doldu (150 blok sınırı aşıldı veya başlangıç bloğu geçersiz).",
+  AlreadySealed: "Bu video özeti daha önce zincire mühürlenmiş.",
+  EmptyHash: "Geçersiz video özeti (boş hash mühürlenemez).",
+  Network: "Ağ veya sponsor servisi hatası; lütfen tekrar deneyin.",
+};
+
+// docs/INTERFACE.md donmuş kontrat arayüzü
+const CANLI_MUHUR_ABI = parseAbi([
+  "error EmptyHash()",
+  "error AlreadySealed()",
+  "error WindowExpired()",
+  "event Sealed(bytes32 indexed videoHash, uint256 startBlock, uint256 endBlock, bytes32 startHash, address sealer)",
+  "function MAX_WINDOW() view returns (uint256)",
+  "function seal(bytes32 videoHash, uint256 startBlock) external",
+]);
+
+const monadTestnet = defineChain({
+  id: MONAD_CHAIN_ID,
+  name: "Monad Testnet",
+  nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 },
+  rpcUrls: {
+    default: {
+      http: [DEFAULT_SEAL_RPC, FALLBACK_SEAL_RPC],
+    },
+  },
+  blockExplorers: {
+    default: { name: "MonadVision", url: "https://testnet.monadvision.com" },
+  },
+  testnet: true,
+});
+
+// Tek sponsor cüzdan koruması: global dakika ve örnek başına toplam üst sınır.
+const MAX_REQUESTS_PER_MINUTE = parsePositiveInt(process.env.SEAL_MAX_PER_MINUTE, 20);
+const GLOBAL_SEAL_CAP = parsePositiveInt(process.env.SEAL_GLOBAL_MAX, 200);
+const WINDOW_MS = 60_000;
+
+const recentTimestamps: number[] = [];
+let totalSealAttempts = 0;
+
+function parsePositiveInt(raw: string | undefined, fallbackValue: number): number {
+  if (!raw) return fallbackValue;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue;
+}
+
+function checkGlobalRateLimit(now: number): string | null {
+  while (recentTimestamps.length > 0 && now - recentTimestamps[0] >= WINDOW_MS) {
+    recentTimestamps.shift();
+  }
+  if (totalSealAttempts >= GLOBAL_SEAL_CAP) {
+    return "Sponsor relayer global mühür üst sınırına ulaştı.";
+  }
+  if (recentTimestamps.length >= MAX_REQUESTS_PER_MINUTE) {
+    return "Çok fazla istek gönderildi; lütfen kısa süre sonra tekrar deneyin.";
+  }
+  recentTimestamps.push(now);
+  totalSealAttempts += 1;
+  return null;
+}
+
+function resolveContractAddress(): Address | null {
+  const fromEnv = process.env.CANLI_MUHUR_ADDRESS?.trim();
+  if (fromEnv && ADDRESS_RE.test(fromEnv)) {
+    return fromEnv as Address;
+  }
+
+  const candidates = [
+    resolve(process.cwd(), "web/src/deployments.json"),
+    resolve(process.cwd(), "src/deployments.json"),
+  ];
+
+  for (const filePath of candidates) {
+    try {
+      const raw = readFileSync(filePath, "utf8");
+      const parsed = JSON.parse(raw) as {
+        CanliMuhur?: { address?: string };
+      };
+      const addr = parsed?.CanliMuhur?.address?.trim();
+      if (addr && ADDRESS_RE.test(addr)) {
+        return addr as Address;
+      }
+    } catch {
+      // Sonraki aday yolu dene
+    }
+  }
+
+  return null;
+}
+
+function normalizePrivateKey(raw: string | undefined): Hex | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const prefixed = trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`;
+  return PRIVATE_KEY_RE.test(prefixed) ? (prefixed as Hex) : null;
+}
+
+function parseBody(body: unknown): { videoHash?: unknown; startBlock?: unknown } | null {
+  if (body && typeof body === "object") {
+    return body as { videoHash?: unknown; startBlock?: unknown };
+  }
+  if (typeof body === "string") {
+    try {
+      const parsed = JSON.parse(body) as unknown;
+      if (parsed && typeof parsed === "object") {
+        return parsed as { videoHash?: unknown; startBlock?: unknown };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseStartBlock(raw: unknown): bigint | null {
+  if (typeof raw === "number") {
+    if (!Number.isSafeInteger(raw) || raw < 0) return null;
+    return BigInt(raw);
+  }
+  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+    return BigInt(raw.trim());
+  }
+  return null;
+}
+
+function mapContractError(err: unknown): { status: number; code: SealErrorCode; message: string } {
+  if (err instanceof BaseError) {
+    const revertErr = err.walk((e) => e instanceof ContractFunctionRevertedError);
+    if (revertErr instanceof ContractFunctionRevertedError) {
+      const errorName = revertErr.data?.errorName;
+      if (errorName === "WindowExpired") {
+        return { status: 400, code: "WindowExpired", message: ERROR_MESSAGES.WindowExpired };
+      }
+      if (errorName === "AlreadySealed") {
+        return { status: 409, code: "AlreadySealed", message: ERROR_MESSAGES.AlreadySealed };
+      }
+      if (errorName === "EmptyHash") {
+        return { status: 400, code: "EmptyHash", message: ERROR_MESSAGES.EmptyHash };
+      }
+    }
+  }
+
+  const text = err instanceof Error ? err.message : "";
+  if (text.includes("WindowExpired")) {
+    return { status: 400, code: "WindowExpired", message: ERROR_MESSAGES.WindowExpired };
+  }
+  if (text.includes("AlreadySealed")) {
+    return { status: 409, code: "AlreadySealed", message: ERROR_MESSAGES.AlreadySealed };
+  }
+  if (text.includes("EmptyHash")) {
+    return { status: 400, code: "EmptyHash", message: ERROR_MESSAGES.EmptyHash };
+  }
+
+  return { status: 502, code: "Network", message: ERROR_MESSAGES.Network };
+}
+
+function sendError(res: ApiResponse, status: number, error: SealErrorCode, message: string): void {
+  res.status(status).json({ error, message });
+}
+
+export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
+  res.setHeader?.("Cache-Control", "no-store");
+
+  if (req.method !== "POST") {
+    res.setHeader?.("Allow", "POST");
+    sendError(res, 405, "Network", "Yalnız POST istekleri kabul edilir.");
+    return;
+  }
+
+  const rateLimitMessage = checkGlobalRateLimit(Date.now());
+  if (rateLimitMessage) {
+    sendError(res, 429, "Network", rateLimitMessage);
+    return;
+  }
+
+  const body = parseBody(req.body);
+  if (!body) {
+    sendError(res, 400, "EmptyHash", "Geçersiz JSON gövdesi.");
+    return;
+  }
+
+  const videoHash = typeof body.videoHash === "string" ? body.videoHash.trim() : "";
+  if (!BYTES32_RE.test(videoHash) || videoHash.toLowerCase() === ZERO_HASH) {
+    sendError(res, 400, "EmptyHash", ERROR_MESSAGES.EmptyHash);
+    return;
+  }
+
+  const startBlock = parseStartBlock(body.startBlock);
+  if (startBlock === null) {
+    sendError(res, 400, "WindowExpired", "Geçersiz başlangıç bloğu (startBlock).");
+    return;
+  }
+
+  const privateKey = normalizePrivateKey(process.env.SPONSOR_PRIVATE_KEY);
+  if (!privateKey) {
+    sendError(res, 503, "Network", "Sponsor cüzdan yapılandırılmamış.");
+    return;
+  }
+
+  const contractAddress = resolveContractAddress();
+  if (!contractAddress) {
+    sendError(res, 503, "Network", "CanliMuhur kontrat adresi henüz yapılandırılmamış.");
+    return;
+  }
+
+  const primaryRpc = process.env.SEAL_RPC_URL?.trim() || process.env.MONAD_RPC_URL?.trim() || DEFAULT_SEAL_RPC;
+  const transportUrls = primaryRpc === FALLBACK_SEAL_RPC ? [primaryRpc, DEFAULT_SEAL_RPC] : [primaryRpc, FALLBACK_SEAL_RPC];
+  const transport = fallback(transportUrls.map((url) => http(url, { timeout: 10_000 })));
+
+  const account = privateKeyToAccount(privateKey);
+  const publicClient = createPublicClient({ chain: monadTestnet, transport });
+  const walletClient = createWalletClient({ chain: monadTestnet, account, transport });
+
+  const startedAt = Date.now();
+
+  try {
+    const balance = await publicClient.getBalance({ address: account.address });
+    if (balance < MIN_SPONSOR_BALANCE_WEI) {
+      sendError(res, 503, "Network", "Sponsor cüzdan bakiyesi yetersiz.");
+      return;
+    }
+
+    // Sabit gas limiti ile ön doğrulama (eth_estimateGas çağrılmaz, revert nedenini yakalar)
+    await publicClient.simulateContract({
+      account,
+      address: contractAddress,
+      abi: CANLI_MUHUR_ABI,
+      functionName: "seal",
+      args: [videoHash as Hex, startBlock],
+      gas: SEAL_GAS_LIMIT,
+    });
+
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await walletClient.writeContractSync({
+        address: contractAddress,
+        abi: CANLI_MUHUR_ABI,
+        functionName: "seal",
+        args: [videoHash as Hex, startBlock],
+        gas: SEAL_GAS_LIMIT,
+      });
+    } catch (syncErr) {
+      // Özel kontrat hatasıysa tekrar göndermeden dön
+      const mapped = mapContractError(syncErr);
+      if (mapped.code !== "Network") {
+        sendError(res, mapped.status, mapped.code, mapped.message);
+        return;
+      }
+
+      // RPC eth_sendRawTransactionSync desteklemiyorsa veya zaman aşımına uğradıysa 250ms polling'e düş
+      const txHash = await walletClient.writeContract({
+        address: contractAddress,
+        abi: CANLI_MUHUR_ABI,
+        functionName: "seal",
+        args: [videoHash as Hex, startBlock],
+        gas: SEAL_GAS_LIMIT,
+      });
+      receipt = await publicClient.waitForTransactionReceipt({
+        hash: txHash,
+        pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+        timeout: RECEIPT_TIMEOUT_MS,
+      });
+    }
+
+    if (receipt.status === "reverted") {
+      sendError(res, 400, "WindowExpired", "Mühürleme işlemi zincirde geri döndü (pencere dolmuş veya daha önce mühürlenmiş olabilir).");
+      return;
+    }
+
+    const ms = Date.now() - startedAt;
+    res.status(200).json({
+      txHash: receipt.transactionHash,
+      endBlock: receipt.blockNumber.toString(),
+      ms,
+    });
+  } catch (err) {
+    const mapped = mapContractError(err);
+    sendError(res, mapped.status, mapped.code, mapped.message);
+  }
+}
