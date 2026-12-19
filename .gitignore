@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.vercel/
+contracts/out/
+contracts/cache/
+contracts/lib/
+*.log
