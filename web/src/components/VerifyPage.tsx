@@ -2,12 +2,12 @@ import { useRef, useState } from "react";
 import { sha256File } from "../lib/hash";
 import { blockCode } from "../lib/code";
 import { mockHash } from "./mockHeads";
+import { verifySeal } from "../lib/verify";
 import SiteHeader from "./SiteHeader";
 
 // #/verify — sürükle-bırak dosya -> sha256File -> verifySeal (INTERFACE.md).
-// K1 lib/verify.ts henüz yok: aşağıdaki mock, aynı imzayı kullanır. Dosya
-// gelince mockVerifySeal silinip import { verifySeal } from "../lib/verify"
-// yapılacak; bileşen mantığı değişmez. ?mock=1de örnek butonları dosyasız çalışır.
+// Gerçek mod: lib/verify.ts verifySeal (deployments.json adresi). ?mock=1:
+// dosyasız prova için aşağıdaki mockVerifySeal aynı imzalı sahte sonuç döner.
 type Expected = { number: bigint; code: string };
 type VerifyResult = {
   startBlock: bigint;
@@ -17,8 +17,7 @@ type VerifyResult = {
   expected: Expected[];
 };
 
-async function mockVerifySeal(mock: boolean): Promise<VerifyResult | null> {
-  if (!mock) return null; // zincir bağlantısı deploy sonrası (verify.ts)
+async function mockVerifySeal(): Promise<VerifyResult> {
   const startBlock = 18_500_000n;
   const expected: Expected[] = Array.from({ length: 8 }, (_, i) => {
     const number = startBlock + BigInt(i);
@@ -56,8 +55,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
     setState({ kind: "checking", name: file.name });
     try {
       const hash = await sha256File(file);
-      void hash;
-      const result = await mockVerifySeal(mock);
+      const result = mock ? await mockVerifySeal() : await verifySeal(hash);
       if (result === null) {
         setState({ kind: "red", name: file.name, message: "Kayıt yok ya da dosya değiştirilmiş" });
       } else {
@@ -78,7 +76,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
           setState({ kind: "red", name, message: "Kayıt yok ya da dosya değiştirilmiş" });
           return;
         }
-        const result = await mockVerifySeal(true);
+        const result = await mockVerifySeal();
         if (result) setState({ kind: "green", name, result });
         return;
       }
@@ -102,7 +100,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
       <p>Video dosyasını bırakın; özet hesaplanır, mühür ve blok kodları denetlenir.</p>
       {mock && (
         <p className="mono" style={{ color: "var(--ink-2)" }}>
-          Not: doğrulama şu an mock veriyle çalışıyor; zincir bağlantısı deploy sonrası.
+          Not: ?mock=1 demosunda sonuç mock veriyle gösteriliyor.
         </p>
       )}
 
@@ -162,7 +160,7 @@ export default function VerifyPage({ mock }: { mock: boolean }) {
           <p className="mono">{state.name}</p>
           <div className="strip" aria-label="Pencere blok kodları">
             {state.result.expected.map((e, i) => (
-              <span key={e.number.toString()} className={`strip-cell mono${i === 3 ? " hl" : ""}`}>
+              <span key={e.number.toString()} className={`strip-cell mono${mock && i === 3 ? " hl" : ""}`}>
                 {e.code}
                 <span className="strip-num">#{e.number.toString()}</span>
               </span>
