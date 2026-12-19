@@ -1,15 +1,15 @@
-/* Tek tasarım dosyası: kâğıt/mürekkep zemin, koyu saat ekranı, tabular kodlar. */
+/* Tek tasarım dosyası: tüm sayfalar koyu pano dili, tabular kodlar. */
 :root {
-  --paper: #f6f3ec;
-  --ink: #171612;
-  --ink-2: #55524a;
-  --line: rgba(23, 22, 18, 0.16);
+  --paper: #171612;
+  --ink: #f6f3ec;
+  --ink-2: #c9c5b8;
+  --line: rgba(246, 243, 236, 0.18);
   --board: #171612;
   --board-ink: #f6f3ec;
   --board-ink-2: #c9c5b8;
   --live: #4caf7d;
-  --error: #b3261e;
-  --ok: #1e6b3a;
+  --error: #ff9d94;
+  --ok: #7bc47f;
 }
 
 * {
@@ -31,9 +31,49 @@ body {
 }
 
 .page {
-  max-width: 880px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 40px 24px 64px;
+  padding: 24px 24px 64px;
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 32px;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 18px;
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  gap: 20px;
+}
+
+.site-nav a {
+  text-decoration: none;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.site-nav a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.claim {
+  color: var(--ink-2);
+  font-size: 15px;
+  margin: 0 0 24px;
 }
 
 .page h1 {
@@ -53,8 +93,13 @@ body {
   border-radius: 8px;
   border: 1px solid var(--ink);
   background: var(--ink);
-  color: var(--paper);
+  color: var(--board);
   cursor: pointer;
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--ink);
 }
 
 .btn:disabled {
@@ -95,12 +140,19 @@ a {
 }
 
 .drop {
-  border: 1px dashed rgba(23, 22, 18, 0.4);
+  border: 1px dashed rgba(246, 243, 236, 0.4);
   border-radius: 12px;
   padding: 48px 24px;
   text-align: center;
   color: var(--ink-2);
   margin-top: 24px;
+}
+
+.sample-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0 0;
 }
 
 .receipt {
@@ -112,28 +164,138 @@ a {
 .drop.dragging {
   border-color: var(--ink);
   border-style: solid;
-  background: #e9e2d2;
+  background: #26241d;
 }
 
-.expected {
+.result-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 24px;
+  margin-top: 24px;
+}
+
+.result-card.ok {
+  border-color: rgba(123, 196, 127, 0.55);
+}
+
+.result-card.bad {
+  border-color: rgba(255, 157, 148, 0.55);
+}
+
+.result-title {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.strip-cell {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+}
+
+.strip-cell .strip-num {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.strip-cell.hl {
+  background: var(--ink);
+  color: var(--board);
+  font-weight: 600;
+}
+
+.strip-cell.hl .strip-num {
+  color: var(--board);
+  opacity: 0.75;
+}
+
+.eth-line {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  color: var(--ink-2);
+}
+
+.eth-line strong {
+  color: var(--ink);
+}
+
+.record-stage {
+  position: relative;
+  margin-top: 16px;
+}
+
+.live-chip {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(23, 22, 18, 0.88);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 15px;
+}
+
+.preview-placeholder {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #000;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+
+.steps {
   list-style: none;
-  margin: 16px 0 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 24px 0 0;
   padding: 0;
 }
 
-.expected li {
-  font-size: 20px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+.steps li {
+  flex: 1 1 180px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.steps li[data-state="active"] {
+  border-color: var(--ink);
+}
+
+.step-name {
+  font-weight: 600;
+  display: block;
+}
+
+.step-status {
+  color: var(--ink-2);
+  font-size: 14px;
 }
 
 video.preview {
   width: 100%;
-  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #000;
-  margin-top: 16px;
+  display: block;
 }
 
 /* /clock: kameradan 2-3 m okunur koyu pano. Kod ekran yüksekliğinin ~%40'ı. */

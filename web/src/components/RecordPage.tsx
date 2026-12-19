@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { watchHeads } from "../lib/blocks";
+import { watchHeads, type Head } from "../lib/blocks";
 import { sha256File } from "../lib/hash";
 import { sealVideo, SealError } from "../lib/seal";
 import { subscribeMockHeads } from "./mockHeads";
+import SiteHeader from "./SiteHeader";
 
 // #/record — kamera kaydı (masaüstü Chrome, MediaRecorder). Kayıt başında son
 // Head.number = startBlock; bitişte sha256File -> sealVideo -> makbuz + indirme.
 // ?mock=1: kamera/ağ yok; sahte akış + yerel mock makbuz (etiketli simülasyon).
+// Adımlar: Kayıt -> Özet (SHA-256) -> Mühür; her biri bekliyor/sürüyor/tamam.
 type Receipt = {
   txHash: string;
   startBlock: bigint;
@@ -17,26 +19,30 @@ type Receipt = {
   mock: boolean;
 };
 
+type Phase = "idle" | "recording" | "hashing" | "sealing" | "done";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export default function RecordPage({ mock }: { mock: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const latestBlockRef = useRef<bigint | null>(null);
+  const latestRef = useRef<Head | null>(null);
   const startBlockRef = useRef<bigint | null>(null);
   const urlRef = useRef<string | null>(null);
   const startedAtRef = useRef(0);
 
-  const [latestBlock, setLatestBlock] = useState<bigint | null>(null);
-  const [recording, setRecording] = useState(false);
+  const [latest, setLatest] = useState<Head | null>(null);
+  const [phase, setPhase] = useState<Phase>("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   useEffect(() => {
-    const onHead = (h: { number: bigint }) => {
-      latestBlockRef.current = h.number;
-      setLatestBlock(h.number);
+    const onHead = (h: Head) => {
+      latestRef.current = h;
+      setLatest(h);
     };
     const unsubscribe = mock ? subscribeMockHeads(onHead) : watchHeads(onHead);
     return () => {
@@ -53,15 +59,15 @@ export default function RecordPage({ mock }: { mock: boolean }) {
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
     }
-    if (latestBlockRef.current === null) {
+    if (latestRef.current === null) {
       setError("Blok akışı henüz hazır değil; canlı blok bekleniyor.");
       return;
     }
-    startBlockRef.current = latestBlockRef.current;
+    startBlockRef.current = latestRef.current.number;
     startedAtRef.current = performance.now();
 
     if (mock) {
-      setRecording(true);
+      setPhase("recording");
       return;
     }
     try {
@@ -79,12 +85,11 @@ export default function RecordPage({ mock }: { mock: boolean }) {
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        setRecording(false);
         void finish(new Blob(chunksRef.current, { type: recorder.mimeType || "video/webm" }));
       };
       recorderRef.current = recorder;
       recorder.start();
-      setRecording(true);
+      setPhase("recording");
     } catch {
       setError("Kamera açılamdı; tarayıcı kamera iznini kontrol edin.");
     }
@@ -96,19 +101,23 @@ export default function RecordPage({ mock }: { mock: boolean }) {
     setBusy(true);
     setError(null);
     try {
+      setPhase("hashing");
       const hash = await sha256File(blob);
+      setPhase("sealing");
       if (mock) {
+        await wait(600); // prova videosunda adım görünsün diye kısa bekleme
         const url = URL.createObjectURL(blob);
         urlRef.current = url;
         setReceipt({
           txHash: hash,
           startBlock,
-          endBlock: latestBlockRef.current ?? startBlock,
+          endBlock: latestRef.current?.number ?? startBlock,
           ms: Math.round(performance.now() - startedAtRef.current),
           url,
           filename: `canli-muhur-mock-${startBlock.toString()}.txt`,
           mock: true,
         });
+        setPhase("done");
         return;
       }
       const res = await sealVideo(hash, startBlock);
@@ -121,6 +130,7 @@ export default function RecordPage({ mock }: { mock: boolean }) {
         filename: `canli-muhur-${startBlock.toString()}.${ext}`,
         mock: false,
       });
+      setPhase("done");
     } catch (e) {
       setError(e instanceof SealError ? e.message : "Mühürleme başarısız oldu; lütfen tekrar deneyin.");
     } finally {
@@ -130,24 +140,61 @@ export default function RecordPage({ mock }: { mock: boolean }) {
 
   function stop() {
     if (mock) {
-      setRecording(false);
       void finish(new Blob(["mock kayıt (ağsız prova)"], { type: "text/plain" }));
       return;
     }
     recorderRef.current?.stop();
   }
 
+  const recording = phase === "recording";
+  const stepState = (step: 1 | 2 | 3): "waiting" | "active" | "done" => {
+    if (step === 1) return phase === "recording" ? "active" : phase === "idle" ? "waiting" : "done";
+    if (step === 2) return phase === "hashing" ? "active" : phase === "sealing" || phase === "done" ? "done" : "waiting";
+    return phase === "sealing" ? "active" : phase === "done" ? "done" : "waiting";
+  };
+  const stepText = (s: "waiting" | "active" | "done") =>
+    s === "active" ? "sürüyor" : s === "done" ? "tamam" : "bekliyor";
+
   return (
     <main className="page">
+      <SiteHeader current="record" />
       <h1>Kayıt</h1>
+      <p className="claim">
+        önceden hazırlanmadı, bu blok aralığında çekildi, sonradan değiştirilmediği doğrulanabilir
+      </p>
       {mock && <span className="mock-badge">mock · ağsız prova</span>}
-      <p className="mono">Canlı blok: {latestBlock ? `#${latestBlock.toString()}` : "…"}</p>
-      {!mock && (
-        <video ref={videoRef} className="preview" autoPlay muted playsInline />
-      )}
+
+      <div className="record-stage">
+        {mock ? (
+          <div className="preview-placeholder">Kamera önizlemesi (mock)</div>
+        ) : (
+          <video ref={videoRef} className="preview" autoPlay muted playsInline />
+        )}
+        {latest && (
+          <span className="live-chip mono">
+            #{latest.number.toString()} · {latest.code}
+          </span>
+        )}
+      </div>
+
+      <ol className="steps">
+        {(
+          [
+            ["1 · Kayıt", 1],
+            ["2 · Özet (SHA-256)", 2],
+            ["3 · Mühür", 3],
+          ] as const
+        ).map(([name, step]) => (
+          <li key={step} data-state={stepState(step)}>
+            <span className="step-name">{name}</span>
+            <span className="step-status">{stepText(stepState(step))}</span>
+          </li>
+        ))}
+      </ol>
+
       <p>
         {!recording ? (
-          <button className="btn" onClick={() => void start()} disabled={busy}>
+          <button className="btn" onClick={() => void start()} disabled={busy || phase === "hashing" || phase === "sealing"}>
             Kaydı başlat
           </button>
         ) : (
@@ -156,24 +203,26 @@ export default function RecordPage({ mock }: { mock: boolean }) {
           </button>
         )}
       </p>
-      {recording && (
-        <p>Kaydediliyor… başlangıç bloğu <span className="mono">#{startBlockRef.current?.toString()}</span></p>
+      {recording && startBlockRef.current !== null && (
+        <p>
+          Kaydediliyor… başlangıç bloğu{" "}
+          <span className="mono">#{startBlockRef.current.toString()}</span>
+        </p>
       )}
-      {busy && <p>Mühürleniyor…</p>}
       {error && (
         <p className="alert-error" role="alert">
           {error}
         </p>
       )}
       {receipt && (
-        <section className="receipt">
+        <section className="result-card ok">
           {receipt.mock ? (
             <>
-              <p className="alert-ok">Mock makbuz (simülasyon, zincire yazılmadı)</p>
+              <p className="result-title">Mock makbuz (simülasyon, zincire yazılmadı)</p>
               <p className="mono">Özet: {receipt.txHash}</p>
             </>
           ) : (
-            <p className="alert-ok">Mühürlendi</p>
+            <p className="result-title">Mühürlendi</p>
           )}
           <p className="mono">Süre: {receipt.ms} ms</p>
           <p className="mono">
