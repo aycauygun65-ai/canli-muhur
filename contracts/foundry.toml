@@ -7,7 +7,7 @@ script = "script"
 network = "monad"
 evm_version = "osaka"
 cbor_metadata = true
-bytecode_hash = "none"
+bytecode_hash = "ipfs"
 use_literal_content = true
 chain_id = 10143
 fs_permissions = [{ access = "read-write", path = "../web/src" }]
