@@ -15,7 +15,7 @@ Bir videonun önceden hazırlanmadığını, Monad'ın birkaç saniyelik belirli
 ## Sınırlar
 
 - Monad Testnet üzerinde çalışır; arayüzdeki Ethereum süre kıyaslaması simülasyondur ve videodaki kod eşleştirmesi gözle yapılır.
-- Kullanıcıdan cüzdan istememek için mühür işlemlerini tek bir sponsor cüzdan gönderir; zincirdeki mühürleyen alanı herkes için bu adrestir.
+- Kullanıcıdan cüzdan istememek için mühür işlemlerini tek bir sponsor cüzdan (`0xb38ea9Cec201f009D200954E5e2fe6CC012dDD66`) gönderir; zincirdeki mühürleyen alanı herkes için bu adrestir.
 
 ## Yerelde çalıştır
 
