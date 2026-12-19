@@ -37,6 +37,11 @@ export default function ClockPage({ mock }: { mock: boolean }) {
         )}
         {mock && <p className="clock-live">mock · ağsız prova</p>}
       </div>
+      <nav className="site-nav clock-links" aria-label="Sayfalar">
+        <a href="#/record">Kayıt</a>
+        <span aria-hidden="true">·</span>
+        <a href="#/verify">Doğrula</a>
+      </nav>
     </main>
   );
 }

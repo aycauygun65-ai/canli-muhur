@@ -311,6 +311,7 @@ video.preview {
 
 /* /clock: kameradan 2-3 m okunur koyu pano. Kod ekran yüksekliğinin ~%40'ı. */
 .clock {
+  position: relative;
   --clock-bg: var(--board);
   min-height: 100dvh;
   display: grid;
@@ -361,6 +362,27 @@ video.preview {
   font-size: clamp(1rem, 3vh, 1.375rem);
   color: var(--board-ink-2);
   margin-top: 8px;
+}
+
+/* Saat ekranının en altında soluk sayfa geçişleri; kodu örtmez. */
+.clock-links {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  justify-content: center;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  opacity: 0.55;
+}
+
+.clock-links a {
+  font-size: 13px;
+}
+
+.clock-links span {
+  color: var(--board-ink-2);
 }
 
 .live-dot {
